@@ -1,6 +1,7 @@
 "use client";
 
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   Area,
   AreaChart,
@@ -1080,7 +1081,8 @@ function ModalShell({
     return () => window.removeEventListener("keydown", close);
   }, [onClose]);
 
-  return (
+  // 以 portal 掛到 body：避免被有 transform／動畫的父層影響 fixed 定位，視窗才會正確置中
+  const dialog = (
     <div className="modal-backdrop" onMouseDown={onClose}>
       <section
         className={`modal ${small ? "modal-small" : ""} ${wide ? "modal-wide" : ""}`}
@@ -1097,6 +1099,7 @@ function ModalShell({
       </section>
     </div>
   );
+  return typeof document === "undefined" ? dialog : createPortal(dialog, document.body);
 }
 
 export function GreenPlatformApp({ initialPortal, initialSessionExpected = false }: { initialPortal?: LoginRole; initialSessionExpected?: boolean } = {}) {
@@ -2235,6 +2238,7 @@ export function GreenPlatformApp({ initialPortal, initialSessionExpected = false
               <FarmerProductsPage
                 products={farmerProducts}
                 orders={backendState?.orders ?? []}
+                evidence={backendState?.evidence ?? []}
                 changeRequests={backendState?.changeRequests ?? []}
                 onAdd={() => openProduct(null)}
                 onEdit={(id) => openProduct(id)}
@@ -3477,15 +3481,23 @@ function ConsumerDashboard({
   busy: boolean;
   news: FarmerNews[];
 }) {
-  const supportTotal = supportedItems.reduce((sum, item) => sum + item.points, 0);
+  const supportTotal = ledger.filter((entry) => entry.sourceType === "project_support" || entry.sourceType === "product_redeem").reduce((sum, entry) => sum - entry.deltaPoints, 0) || supportedItems.reduce((sum, item) => sum + item.points, 0);
   const currentMonth = new Date().toISOString().slice(0, 7);
   const monthlyEarned = ledger.filter((entry) => entry.deltaPoints > 0 && entry.createdAt.slice(0, 7) === currentMonth).reduce((sum, entry) => sum + entry.deltaPoints, 0);
-  const pointHistory = Object.entries(ledger.filter((entry) => entry.deltaPoints > 0).reduce<Record<string, number>>((groups, entry) => {
+  const earnedByMonth = ledger.filter((entry) => entry.deltaPoints > 0).reduce<Record<string, number>>((groups, entry) => {
     const key = entry.createdAt.slice(0, 7);
     groups[key] = (groups[key] ?? 0) + entry.deltaPoints;
     return groups;
-  }, {})).sort(([left], [right]) => left.localeCompare(right)).map(([month, value]) => ({ month, points: value }));
-  const visiblePointHistory = (pointHistory.length > 0 ? pointHistory : [{ month: "尚無紀錄", points: 0 }]).slice(period === "近三月" ? -3 : period === "半年" ? -6 : -12);
+  }, {});
+  // 依選擇的期間列出連續月份，沒有入帳的月份補 0，趨勢圖才不會把相隔數月的資料連成一條斜線
+  const monthCount = period === "近三月" ? 3 : period === "半年" ? 6 : 12;
+  const visiblePointHistory = Array.from({ length: monthCount }, (_, index) => {
+    const date = new Date();
+    date.setUTCDate(1);
+    date.setUTCMonth(date.getUTCMonth() - (monthCount - 1 - index));
+    const month = date.toISOString().slice(0, 7);
+    return { month, points: earnedByMonth[month] ?? 0 };
+  });
   const greenActions = [
     { type: "reusable_cup", title: "使用環保杯", shortTitle: "環保杯", points: 10, icon: Leaf, help: "請檢附店家交易明細、發票或合作店家核發的行動確認紀錄", sampleFile: "GFES_環保杯行動證明_正式範例.pdf" },
     { type: "public_transport", title: "搭乘大眾運輸", shortTitle: "大眾運輸", points: 80, icon: Truck, help: "請檢附運輸業者或電子票證平台核發的乘車紀錄或正式票券", sampleFile: "GFES_大眾運輸行動證明_正式範例.pdf" },
@@ -3947,8 +3959,14 @@ function FarmerContentCenter({ story, news, busy, onUpload, onSaveStory, onSaveN
   </div>;
 }
 
-function FarmerProductsPage({ products, orders, changeRequests, onAdd, onEdit, onAdvanceOrder, onReviewChange }: { products: FarmerProduct[]; orders: BackendSnapshot["orders"]; changeRequests: BackendSnapshot["changeRequests"]; onAdd: () => void; onEdit: (id: string) => void; onAdvanceOrder: (values: { orderId: string; carrier?: string; trackingNumber?: string; fulfillmentNote?: string }) => Promise<boolean>; onReviewChange: (requestId: string, decision: "approved" | "rejected") => void }) {
+function FarmerProductsPage({ products, orders, evidence, changeRequests, onAdd, onEdit, onAdvanceOrder, onReviewChange }: { products: FarmerProduct[]; evidence: BackendSnapshot["evidence"]; orders: BackendSnapshot["orders"]; changeRequests: BackendSnapshot["changeRequests"]; onAdd: () => void; onEdit: (id: string) => void; onAdvanceOrder: (values: { orderId: string; carrier?: string; trackingNumber?: string; fulfillmentNote?: string }) => Promise<boolean>; onReviewChange: (requestId: string, decision: "approved" | "rejected") => void }) {
   const totalStock = products.reduce((sum, item) => sum + item.stock, 0);
+  const currentMonth = new Date().toISOString().slice(0, 7);
+  const monthlyOrders = orders.filter((order) => order.createdAt.slice(0, 7) === currentMonth);
+  const monthlyOrderPoints = monthlyOrders.reduce((sum, order) => sum + order.points, 0);
+  const evidenceDone = new Set(evidence.map((record) => record.evidenceType)).size;
+  const evidencePercent = Math.min(100, Math.round(evidenceDone / farmerEvidenceRequirements.length * 100));
+  const evidenceMissing = Math.max(0, farmerEvidenceRequirements.length - evidenceDone);
   const orderChangeRequests = changeRequests.filter((request) => request.requestType === "order");
   const [shipmentDrafts, setShipmentDrafts] = useState<Record<string, { carrier: string; trackingNumber: string; fulfillmentNote: string }>>({});
   const [updatingOrderId, setUpdatingOrderId] = useState("");
@@ -3989,7 +4007,7 @@ function FarmerProductsPage({ products, orders, changeRequests, onAdd, onEdit, o
 
   return (
     <div className="dashboard-grid">
-      <div className="metrics span-12"><Metric icon={ShoppingBasket} value={`${products.length} 款`} label="已上架商品" delta="可立即編輯" /><Metric icon={PackageCheck} value={`${totalStock} 件`} label="可售庫存" delta="即時更新" /><Metric icon={HandCoins} value="3,680 點" label="本月收到支持" delta="+18%" /><Metric icon={FileCheck2} value="92%" label="履歷完整度" delta="待補 1 項" /></div>
+      <div className="metrics span-12"><Metric icon={ShoppingBasket} value={`${products.length} 款`} label="已上架商品" delta="可立即編輯" /><Metric icon={PackageCheck} value={`${totalStock} 件`} label="可售庫存" delta="即時更新" /><Metric icon={HandCoins} value={`${monthlyOrderPoints.toLocaleString()} 點`} label="本月商品兌換收入" delta={`本月 ${monthlyOrders.length} 筆訂單`} /><Metric icon={FileCheck2} value={`${evidencePercent}%`} label="履歷與檢測完整度" delta={evidenceMissing ? `待補 ${evidenceMissing} 項` : "已完成"} /></div>
       <Panel className="span-12 subpage-primary" title="商品數量與點數" note="由小農自行管理商品兌換綠點、庫存數量與上架內容" action={<button className="button button-primary" onClick={onAdd}><ShoppingBasket />上架新商品</button>}>
         <div className="project-list project-list-expanded">{products.map((item) => <Project key={item.id} image={item.image} title={item.title} note={`${item.points.toLocaleString()} 綠點・${item.proof}・庫存 ${item.stock} ${item.unit}`} progress={100} button="編輯點數與庫存" onClick={() => onEdit(item.id)} onLearnMore={() => onEdit(item.id)} gold />)}</div>
       </Panel>
@@ -4051,7 +4069,7 @@ function FarmerProjectsPage({
   const projectStats = projects.map((project) => {
     const target = project.targetPoints ?? 68000;
     const raised = project.raisedPoints ?? Math.round(target * project.progress / 100);
-    return { project, target, raised, supporters: project.supporters ?? 86 };
+    return { project, target, raised, supporters: project.supporters ?? 0 };
   });
   const totalTarget = projectStats.reduce((sum, item) => sum + item.target, 0);
   const totalRaised = projectStats.reduce((sum, item) => sum + item.raised, 0);

@@ -2092,23 +2092,23 @@ td svg { width: 17px; }
   .dashboard-shell .order-meta > :last-child,
   .dashboard-shell .receipt-metrics > :last-child,
   .dashboard-shell .incentive-data > :last-child { grid-column: 1 / -1; }
-  .dashboard-shell .allocation-input-grid,
+  :is(.dashboard-shell, .modal-backdrop) .allocation-input-grid,
   .dashboard-shell .project-publish-checks,
-  .dashboard-shell .form-grid,
+  :is(.dashboard-shell, .modal-backdrop) .form-grid,
   .dashboard-shell .assessment-result,
   .dashboard-shell .assessment-result > div > div { grid-template-columns: 1fr; }
-  .dashboard-shell .form-grid label.full { grid-column: auto; }
-  .dashboard-shell .invoice-number-fields { grid-template-columns: 76px 12px minmax(0, 1fr); gap: 7px; }
-  .dashboard-shell .scan-upload-actions { display: grid; }
-  .dashboard-shell .scan-upload-actions .button { width: 100%; }
-  .dashboard-shell .scanner-viewport { min-height: 270px; }
+  :is(.dashboard-shell, .modal-backdrop) .form-grid label.full { grid-column: auto; }
+  :is(.dashboard-shell, .modal-backdrop) .invoice-number-fields { grid-template-columns: 76px 12px minmax(0, 1fr); gap: 7px; }
+  :is(.dashboard-shell, .modal-backdrop) .scan-upload-actions { display: grid; }
+  :is(.dashboard-shell, .modal-backdrop) .scan-upload-actions .button { width: 100%; }
+  :is(.dashboard-shell, .modal-backdrop) .scanner-viewport { min-height: 270px; }
   .dashboard-shell .subpage-actions,
-  .dashboard-shell .modal-actions,
+  :is(.dashboard-shell, .modal-backdrop) .modal-actions,
   .dashboard-shell .order-actions,
   .dashboard-shell .portfolio-actions,
   .dashboard-shell .assessment-actions { align-items: stretch; flex-direction: column-reverse; }
   .dashboard-shell .subpage-actions .button,
-  .dashboard-shell .modal-actions .button,
+  :is(.dashboard-shell, .modal-backdrop) .modal-actions .button,
   .dashboard-shell .order-actions .button,
   .dashboard-shell .portfolio-actions .button,
   .dashboard-shell .assessment-actions .button { width: 100%; }
@@ -2157,13 +2157,13 @@ td svg { width: 17px; }
   .dashboard-shell .mobile-nav-farmer { grid-template-columns: repeat(8, minmax(0, 1fr)); }
   .dashboard-shell .mobile-nav-institution { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .dashboard-shell .mobile-nav button { min-height: 54px; padding: 3px; font-size: 11px; }
-  .dashboard-shell .modal-backdrop { padding: 10px; }
-  .dashboard-shell .modal { max-height: calc(100vh - 20px); border-radius: 20px; }
-  .dashboard-shell .modal-header { padding: 18px 16px 12px; }
-  .dashboard-shell .modal-header h2 { font-size: 21px; }
-  .dashboard-shell .modal-body { padding: 8px 16px 20px; }
-  .dashboard-shell .login-layout { grid-template-columns: 1fr; }
-  .dashboard-shell .login-photo { height: 170px; min-height: 170px; }
+  .modal-backdrop { padding: 10px; }
+  :is(.dashboard-shell, .modal-backdrop) .modal { max-height: calc(100vh - 20px); border-radius: 20px; }
+  :is(.dashboard-shell, .modal-backdrop) .modal-header { padding: 18px 16px 12px; }
+  :is(.dashboard-shell, .modal-backdrop) .modal-header h2 { font-size: 21px; }
+  :is(.dashboard-shell, .modal-backdrop) .modal-body { padding: 8px 16px 20px; }
+  :is(.dashboard-shell, .modal-backdrop) .login-layout { grid-template-columns: 1fr; }
+  :is(.dashboard-shell, .modal-backdrop) .login-photo { height: 170px; min-height: 170px; }
 }
 
 .mobile-card-table td::before { content: none; }
