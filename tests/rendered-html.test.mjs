@@ -96,6 +96,15 @@ test("keeps the completed platform and consumer journeys wired", async () => {
   assert.match(registerRoute, /role === "consumer"/);
   assert.match(registerRoute, /consumerSignupBonusSourceId\(profileId\)/);
   assert.match(registerRoute, /signupBonusPoints: CONSUMER_SIGNUP_BONUS_POINTS/);
+  assert.match(registerRoute, /MIN_FORM_FILL_MS/);
+  assert.match(registerRoute, /honeypot\.length > 0/);
+  assert.match(demo, /registration-honeypot/);
+  assert.match(demo, /綠點使用規則/);
+  assert.match(demo, /function FarmerProfilePage/);
+  assert.match(demo, /數位經營履歷/);
+  assert.match(demo, /id="farmer-standard"/);
+  assert.match(demo, /id="roadmap"/);
+  assert.match(demo, /id="point-rules"/);
   assert.match(googleCallbackRoute, /isNewConsumerAccount = true/);
   assert.match(googleCallbackRoute, /signupBonus.*CONSUMER_SIGNUP_BONUS_POINTS/);
   assert.match(demo, /新戶註冊贈 500 點/);
@@ -387,7 +396,7 @@ test("keeps Google users on isolated real accounts", async () => {
   assert.match(platformBackend, /您沒有權限更新其他機構的履約進度/);
   assert.match(platformRoute, /item\.institutionId === profileId/);
   assert.match(schema, /institutionId: text\("institution_id"\)/);
-  assert.match(demo, /正在載入您的專屬帳戶/);
+  assert.match(demo, /正在準備你的帳戶/);
   assert.match(demo, /useState\(initialSessionExpected\)/, "session restoration must gate the public home screen during refresh");
   assert.match(demo, /系統不會因此將您登出/, "temporary restore failures must not be presented as logout");
   assert.match(demo, /openRoleWorkspace\(session\.role, true\)/, "refresh must restore the signed-in role workspace and section");
