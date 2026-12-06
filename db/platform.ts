@@ -540,13 +540,41 @@ export async function ensurePlatformSchema(db: DbBinding) {
       if (!columns.some((column) => column.name === columnName)) await db.prepare(statement).run();
     }
   }
+  // 機構專屬專案：機構員工可把小農改善專案納入本單位管理，小農依專案回報進度。
+  const projectColumns = await queryAll<{ name: string }>(db, "PRAGMA table_info(projects)");
+  if (!projectColumns.some((column) => column.name === "institution_id")) {
+    await db.prepare("ALTER TABLE projects ADD COLUMN institution_id TEXT").run();
+  }
+  if (!projectColumns.some((column) => column.name === "sponsored_at")) {
+    await db.prepare("ALTER TABLE projects ADD COLUMN sponsored_at TEXT").run();
+  }
+  await db.prepare(`CREATE TABLE IF NOT EXISTS project_updates (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id TEXT NOT NULL,
+    farmer_id TEXT NOT NULL,
+    institution_id TEXT,
+    progress INTEGER NOT NULL,
+    note TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`).run();
   await db.batch([
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_projects_institution ON projects(institution_id)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_project_updates_project_created ON project_updates(project_id, created_at DESC)"),
     db.prepare("CREATE INDEX IF NOT EXISTS idx_resource_offers_institution_status ON resource_offers(institution_id, status)"),
     db.prepare("CREATE INDEX IF NOT EXISTS idx_resource_redemptions_institution_created ON resource_redemptions(institution_id, created_at DESC)"),
     db.prepare("CREATE INDEX IF NOT EXISTS idx_outcome_reports_institution_submitted ON outcome_reports(institution_id, submitted_at DESC)"),
   ]);
 
   await seedPlatform(db);
+  // 試營運示範資料：預設機構負責兩項專屬專案，並各有一筆進度紀錄；只在專案尚無任何進度紀錄時建立一次。
+  await db.batch([
+    db.prepare(`INSERT INTO project_updates (project_id, farmer_id, institution_id, progress, note)
+      SELECT id, farmer_id, ?, progress, '機構已納入專屬專案，開始追蹤進度' FROM projects
+      WHERE id IN ('water', 'rice') AND institution_id IS NULL AND NOT EXISTS (SELECT 1 FROM project_updates pu WHERE pu.project_id = projects.id)`).bind(INSTITUTION_ID),
+    db.prepare(`UPDATE projects SET institution_id = ?, sponsored_at = CURRENT_TIMESTAMP
+      WHERE id IN ('water', 'rice') AND institution_id IS NULL AND (SELECT COUNT(*) FROM project_updates pu WHERE pu.project_id = projects.id) = 1
+      AND EXISTS (SELECT 1 FROM project_updates pu WHERE pu.project_id = projects.id AND pu.institution_id = ?)`).bind(INSTITUTION_ID, INSTITUTION_ID),
+  ]);
   await ensureAccountKinds(db);
   await ensureAccountUsernames(db);
   await ensureDefaultAccountCredentials(db);
@@ -1323,16 +1351,40 @@ export async function applyPlatformAction(db: DbBinding, action: string, body: R
       await db.prepare("INSERT INTO evidence (farmer_id, project_id, product_id, title, evidence_type) VALUES (?, ?, ?, ?, ?)").bind(farmerId, projectId, productId, requiredText(body.title ?? "永續生產證明", "證明名稱", 160), requiredText(body.evidenceType ?? "產銷履歷", "證明類型", 80)).run();
       return { ok: true };
     }
+    case "claim_project": {
+      const projectId = String(body.projectId ?? "");
+      const project = await queryOne<{ institution_id: string | null; status: string }>(db, "SELECT institution_id, status FROM projects WHERE id = ?", projectId);
+      if (!project) throw new Error("找不到改善專案");
+      if (project.status === "hidden") throw new Error("此專案目前未公開，無法納入");
+      if (project.status === "completed") throw new Error("此專案已完成查核，無法再納入");
+      if (project.institution_id === institutionId) return { ok: true, duplicate: true };
+      if (project.institution_id) throw new Error("此專案已由其他機構負責，無法重複納入");
+      await db.batch([
+        db.prepare("UPDATE projects SET institution_id = ?, sponsored_at = CURRENT_TIMESTAMP WHERE id = ? AND institution_id IS NULL").bind(institutionId, projectId),
+        db.prepare("INSERT INTO project_updates (project_id, farmer_id, institution_id, progress, note) SELECT id, farmer_id, ?, progress, ? FROM projects WHERE id = ?").bind(institutionId, requiredText(body.note ?? "機構已納入專屬專案，開始追蹤進度", "納入說明", 300), projectId),
+      ]);
+      return { ok: true };
+    }
+    case "submit_project_update": {
+      const projectId = String(body.projectId ?? "");
+      const project = await queryOne<{ farmer_id: string; institution_id: string | null; status: string }>(db, "SELECT farmer_id, institution_id, status FROM projects WHERE id = ? AND farmer_id = ?", projectId, farmerId);
+      if (!project) throw new Error("找不到您的改善專案，無法回報進度");
+      if (project.status === "completed") throw new Error("此專案已完成查核，不需再回報進度");
+      const progress = integer(body.progress, "執行進度", { min: 0, max: 100 });
+      const note = requiredText(body.note, "進度說明", 1000);
+      await db.prepare("INSERT INTO project_updates (project_id, farmer_id, institution_id, progress, note) VALUES (?, ?, ?, ?, ?)").bind(projectId, farmerId, project.institution_id, progress, note).run();
+      return { ok: true };
+    }
     case "submit_outcome": {
       const projectId = String(body.projectId ?? "");
-      const project = await queryOne<{ farmer_id: string; status: string }>(db, "SELECT farmer_id, status FROM projects WHERE id = ? AND farmer_id = ?", projectId, farmerId);
+      const project = await queryOne<{ farmer_id: string; status: string; institution_id: string | null }>(db, "SELECT farmer_id, status, institution_id FROM projects WHERE id = ? AND farmer_id = ?", projectId, farmerId);
       if (!project) throw new Error("找不到您的改善專案，無法提交成果");
       if (project.status === "completed") throw new Error("此專案已完成查核，不可重複送出成果");
       if (await queryOne(db, "SELECT id FROM outcome_reports WHERE project_id = ? AND farmer_id = ? AND status = 'submitted'", projectId, farmerId)) return { ok: true, duplicate: true, status: "review" };
       const waterLiters = body.waterLiters == null ? null : integer(body.waterLiters, "節水量", { min: 0, max: 1_000_000_000 });
       const carbonKg = body.carbonKg == null ? null : integer(body.carbonKg, "減碳量", { min: 0, max: 100_000_000 });
       const beneficiaries = body.beneficiaries == null ? null : integer(body.beneficiaries, "受益人數", { min: 0, max: 10_000_000 });
-      await db.prepare("INSERT INTO outcome_reports (institution_id, project_id, farmer_id, water_liters, carbon_kg, beneficiaries, note) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(INSTITUTION_ID, projectId, project.farmer_id, waterLiters, carbonKg, beneficiaries, requiredText(body.note ?? "已完成改善並提交成果紀錄", "成果說明", 2000)).run();
+      await db.prepare("INSERT INTO outcome_reports (institution_id, project_id, farmer_id, water_liters, carbon_kg, beneficiaries, note) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(project.institution_id ?? INSTITUTION_ID, projectId, project.farmer_id, waterLiters, carbonKg, beneficiaries, requiredText(body.note ?? "已完成改善並提交成果紀錄", "成果說明", 2000)).run();
       await db.prepare("UPDATE projects SET status = 'review' WHERE id = ?").bind(projectId).run();
       return { ok: true, status: "review" };
     }
@@ -1450,8 +1502,33 @@ export async function getPlatformSnapshot(db: DbBinding, viewer?: { role: "consu
   const projectRows = viewer?.role === "farmer"
     ? await queryAll<Record<string, unknown>>(db, "SELECT * FROM projects WHERE farmer_id = ? ORDER BY distance_km ASC, created_at DESC", farmerId)
     : viewer?.role === "institution"
-      ? await queryAll<Record<string, unknown>>(db, "SELECT * FROM projects WHERE id IN (SELECT project_id FROM outcome_reports WHERE institution_id = ?) ORDER BY distance_km ASC, created_at DESC", institutionId)
+      ? await queryAll<Record<string, unknown>>(db, "SELECT * FROM projects WHERE institution_id = ? OR id IN (SELECT project_id FROM outcome_reports WHERE institution_id = ?) ORDER BY distance_km ASC, created_at DESC", institutionId, institutionId)
       : await queryAll<Record<string, unknown>>(db, "SELECT * FROM projects ORDER BY distance_km ASC, created_at DESC");
+  const claimableProjectRows = viewer?.role === "institution"
+    ? await queryAll<Record<string, unknown>>(db, "SELECT * FROM projects WHERE institution_id IS NULL AND status IN ('funding', 'review') ORDER BY created_at DESC")
+    : [];
+  const projectUpdateRows = viewer?.role === "farmer"
+    ? await queryAll<Record<string, unknown>>(db, "SELECT * FROM project_updates WHERE farmer_id = ? ORDER BY created_at DESC, id DESC LIMIT 100", farmerId)
+    : viewer?.role === "institution"
+      ? await queryAll<Record<string, unknown>>(db, "SELECT pu.* FROM project_updates pu JOIN projects p ON p.id = pu.project_id WHERE p.institution_id = ? ORDER BY pu.created_at DESC, pu.id DESC LIMIT 100", institutionId)
+      : viewer?.role === "admin" || !viewer
+        ? await queryAll<Record<string, unknown>>(db, "SELECT * FROM project_updates ORDER BY created_at DESC, id DESC LIMIT 100")
+        : [];
+  const institutionNameRows = await queryAll<{ id: string; display_name: string }>(db, "SELECT id, display_name FROM profiles WHERE role = 'institution'");
+  // 試營運 KPI：以平台點數帳本即時計算，提供機構追蹤綠點發放、兌換與受益情形。
+  const kpiRow = viewer?.role === "institution" || viewer?.role === "admin" || !viewer
+    ? await queryOne<Record<string, number | null>>(db, `SELECT
+        COALESCE(SUM(CASE WHEN pr.role = 'consumer' AND pl.delta_points > 0 THEN pl.delta_points END), 0) AS issued_points,
+        COALESCE(SUM(CASE WHEN pr.role = 'consumer' AND pl.source_type IN ('product_redeem', 'project_support', 'merchant_redeem') THEN -pl.delta_points END), 0) AS used_points,
+        COUNT(DISTINCT CASE WHEN pr.role = 'consumer' AND pl.delta_points > 0 THEN pl.user_id END) AS participants,
+        COUNT(DISTINCT CASE WHEN pr.role = 'farmer' AND pl.source_type IN ('consumer_support', 'product_order') THEN pl.user_id END) AS beneficiary_farmers,
+        COALESCE(SUM(CASE WHEN pr.role = 'farmer' AND pl.source_type IN ('consumer_support', 'product_order') THEN pl.delta_points END), 0) AS farmer_received_points
+      FROM point_ledger pl JOIN profiles pr ON pr.id = pl.user_id`)
+    : null;
+  const sponsoredKpiRow = viewer?.role === "institution"
+    ? await queryOne<Record<string, number | null>>(db, `SELECT COUNT(*) AS projects, COALESCE(SUM(raised_points), 0) AS raised_points, COALESCE(SUM(supporters), 0) AS supporters, COUNT(DISTINCT farmer_id) AS farmers
+      FROM projects WHERE institution_id = ?`, institutionId)
+    : null;
   const orderBase = "SELECT o.*, p.title, p.image, p.description, p.farmer_id, f.display_name AS farmer_name FROM orders o JOIN products p ON p.id = o.product_id JOIN profiles f ON f.id = p.farmer_id";
   const orderRows = viewer?.role === "consumer"
     ? await queryAll<Record<string, unknown>>(db, `${orderBase} WHERE o.consumer_id = ? ORDER BY o.created_at DESC, o.id`, consumerId)
@@ -1582,6 +1659,9 @@ export async function getPlatformSnapshot(db: DbBinding, viewer?: { role: "consu
     allocations: parse(row.allocations_json as string, []),
     story: parse(row.story_json as string, {}),
     status: row.status,
+    institutionId: row.institution_id ? String(row.institution_id) : "",
+    institutionName: row.institution_id ? institutionNameRows.find((item) => item.id === row.institution_id)?.display_name ?? "合作機構" : "",
+    sponsoredAt: row.sponsored_at ? String(row.sponsored_at) : "",
   });
   const storyToPublic = (row: Record<string, unknown>) => ({
     farmerId: String(row.farmer_id), farmerName: String(row.farmer_name), city: String(row.city), district: String(row.district),
@@ -1621,6 +1701,20 @@ export async function getPlatformSnapshot(db: DbBinding, viewer?: { role: "consu
     products: productsRows.map(productToFarmer),
     productsForConsumer: productsRows.map(productToProject),
     projects: projectRows.map(projectToLocal),
+    claimableProjects: claimableProjectRows.map(projectToLocal),
+    projectUpdates: projectUpdateRows.map((row) => ({ id: Number(row.id), projectId: String(row.project_id), farmerId: String(row.farmer_id), institutionId: row.institution_id ? String(row.institution_id) : "", progress: Number(row.progress), note: String(row.note), createdAt: String(row.created_at) })),
+    kpis: {
+      issuedPoints: Number(kpiRow?.issued_points ?? 0),
+      usedPoints: Number(kpiRow?.used_points ?? 0),
+      redemptionRate: Number(kpiRow?.issued_points ?? 0) > 0 ? Math.round(Number(kpiRow?.used_points ?? 0) * 1000 / Number(kpiRow?.issued_points)) / 10 : 0,
+      participants: Number(kpiRow?.participants ?? 0),
+      beneficiaryFarmers: Number(kpiRow?.beneficiary_farmers ?? 0),
+      farmerReceivedPoints: Number(kpiRow?.farmer_received_points ?? 0),
+      sponsoredProjects: Number(sponsoredKpiRow?.projects ?? 0),
+      sponsoredRaisedPoints: Number(sponsoredKpiRow?.raised_points ?? 0),
+      sponsoredSupporters: Number(sponsoredKpiRow?.supporters ?? 0),
+      sponsoredFarmers: Number(sponsoredKpiRow?.farmers ?? 0),
+    },
     catalog: [...projectRows.map(projectToLocal), ...productsRows.map(productToProject)],
     farmers: farmerRows.map((row) => ({ id: row.id, name: row.display_name, area: row.city, district: row.district })),
     farmerStory: farmerStoryRow ? storyToPublic(farmerStoryRow) : null,
@@ -1672,7 +1766,15 @@ export async function getPublicPlatformContent(db: DbBinding) {
   const newsRows = await queryAll<Record<string, unknown>>(db, `SELECT fn.*, p.display_name AS farmer_name, p.city, p.district
     FROM farmer_news fn JOIN profiles p ON p.id = fn.farmer_id
     WHERE fn.status = 'published' ORDER BY fn.published_at DESC, fn.updated_at DESC LIMIT 12`);
+  // 首頁瀏覽用：未登入也能先看到可兌換農產品與綠色任務，再決定是否登入上傳證明。
+  const productRows = await queryAll<Record<string, unknown>>(db, `SELECT p.id, p.title, p.points, p.unit, p.image, p.proof, p.city, p.district, f.display_name AS farmer_name
+    FROM products p JOIN profiles f ON f.id = p.farmer_id WHERE p.status = 'active' AND p.stock > 0 ORDER BY p.points ASC, p.id LIMIT 8`);
+  const taskRows = await queryAll<Record<string, unknown>>(db, "SELECT id, title, organizer, reward_points, city, district, event_start FROM local_actions WHERE status = 'open' ORDER BY event_start LIMIT 4");
+  const incentiveRows = await queryAll<Record<string, unknown>>(db, "SELECT id, name, sponsor, action, reward FROM incentive_programs ORDER BY created_at DESC, id LIMIT 4");
   return {
+    products: productRows.map((row) => ({ id: String(row.id), title: String(row.title), points: Number(row.points), unit: String(row.unit ?? ""), image: String(row.image ?? ""), proof: String(row.proof ?? ""), city: String(row.city ?? ""), district: String(row.district ?? ""), farmerName: String(row.farmer_name) })),
+    localTasks: taskRows.map((row) => ({ id: String(row.id), title: String(row.title), organizer: String(row.organizer), rewardPoints: Number(row.reward_points), city: String(row.city), district: String(row.district), eventStart: String(row.event_start ?? "") })),
+    incentives: incentiveRows.map((row) => ({ id: String(row.id), name: String(row.name), sponsor: String(row.sponsor), action: String(row.action), reward: String(row.reward) })),
     stories: storyRows.map((row) => ({
       farmerId: String(row.farmer_id), farmerName: String(row.farmer_name), city: String(row.city), district: String(row.district),
       headline: String(row.headline), summary: String(row.summary), body: String(row.body), quote: String(row.quote ?? ""),

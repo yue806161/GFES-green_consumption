@@ -59,7 +59,7 @@ type Role = "consumer" | "farmer" | "institution";
 export type LoginRole = Role | "admin";
 type ConsumerPage = "overview" | "local" | "invoice" | "receipt" | "orders" | "settings";
 type FarmerPage = "overview" | "content" | "products" | "projects" | "evidence" | "funding" | "profile";
-type InstitutionPage = "overview" | "portfolio" | "resource" | "report";
+type InstitutionPage = "overview" | "projects" | "portfolio" | "resource" | "report";
 
 const portalPaths: Record<LoginRole, string> = {
   consumer: "/",
@@ -69,7 +69,7 @@ const portalPaths: Record<LoginRole, string> = {
 };
 const consumerPages: ConsumerPage[] = ["overview", "local", "invoice", "receipt", "orders", "settings"];
 const farmerPages: FarmerPage[] = ["overview", "content", "products", "projects", "evidence", "funding", "profile"];
-const institutionPages: InstitutionPage[] = ["overview", "portfolio", "resource", "report"];
+const institutionPages: InstitutionPage[] = ["overview", "projects", "portfolio", "resource", "report"];
 
 function readPortalSection(role: Role, search: string) {
   const section = new URLSearchParams(search).get("section");
@@ -212,7 +212,28 @@ type LocalProject = {
   allocations?: ProjectAllocation[];
   story?: ProjectStory;
   status?: "funding" | "review" | "completed" | "hidden";
+  institutionId?: string;
+  institutionName?: string;
+  sponsoredAt?: string;
 };
+
+type ProjectUpdate = { id: number; projectId: string; farmerId: string; institutionId: string; progress: number; note: string; createdAt: string };
+type PlatformKpis = { issuedPoints: number; usedPoints: number; redemptionRate: number; participants: number; beneficiaryFarmers: number; farmerReceivedPoints: number; sponsoredProjects: number; sponsoredRaisedPoints: number; sponsoredSupporters: number; sponsoredFarmers: number };
+const emptyKpis: PlatformKpis = { issuedPoints: 0, usedPoints: 0, redemptionRate: 0, participants: 0, beneficiaryFarmers: 0, farmerReceivedPoints: 0, sponsoredProjects: 0, sponsoredRaisedPoints: 0, sponsoredSupporters: 0, sponsoredFarmers: 0 };
+
+// 點數帳本來源代碼 → 使用者看得懂的中文名稱
+const ledgerSourceLabels: Record<string, string> = {
+  merchant_purchase: "合作通路消費", reusable_cup: "環保杯", public_transport: "大眾運輸", energy_appliance: "節能家電", ebill: "電子帳單",
+  institution_task: "機構激勵任務", platform_reward: "平台回饋", platform_balance: "期初餘額", approved_green_action: "審核通過的綠色行動",
+  admin_grant: "管理員發送", admin_adjustment: "管理員調整", project_support: "支持改善專案", consumer_support: "消費者支持",
+  product_redeem: "兌換小農商品", product_order: "商品訂單收入", merchant_redeem: "商家優惠兌換", resource_redeem: "農會資源兌換",
+};
+function ledgerSourceLabel(sourceType: string) {
+  if (ledgerSourceLabels[sourceType]) return ledgerSourceLabels[sourceType];
+  if (sourceType.startsWith("simulation_")) return "API 測試回饋";
+  if (sourceType.startsWith("local_action")) return "在地綠色行動";
+  return "綠點異動";
+}
 
 type ImprovementProjectDraft = {
   title: string;
@@ -263,7 +284,10 @@ type FarmerNews = {
   publishedAt: string;
 };
 
-type PublicContent = { stories: FarmerStory[]; news: FarmerNews[] };
+type PublicProduct = { id: string; title: string; points: number; unit: string; image: string; proof: string; city: string; district: string; farmerName: string };
+type PublicTask = { id: string; title: string; organizer: string; rewardPoints: number; city: string; district: string; eventStart: string };
+type PublicIncentive = { id: string; name: string; sponsor: string; action: string; reward: string };
+type PublicContent = { stories: FarmerStory[]; news: FarmerNews[]; products?: PublicProduct[]; localTasks?: PublicTask[]; incentives?: PublicIncentive[] };
 
 type BackendSnapshot = {
   version: number;
@@ -274,6 +298,9 @@ type BackendSnapshot = {
   products: FarmerProduct[];
   productsForConsumer: LocalProject[];
   projects: LocalProject[];
+  claimableProjects?: LocalProject[];
+  projectUpdates?: ProjectUpdate[];
+  kpis?: PlatformKpis;
   catalog: LocalProject[];
   farmers: Array<{ id: string; name: string; area: string; district: string }>;
   farmerStory: FarmerStory | null;
@@ -348,6 +375,8 @@ const workflowConfirmationMessages: Record<string, string> = {
   create_product: "確認建立並上架這項新商品？",
   update_product: "確認儲存商品點數、庫存與上架內容？",
   create_project: "確認建立改善專案並進入公開募集流程？",
+  submit_project_update: "確認送出這次專案進度回報？合作機構會在專屬專案頁看到。",
+  claim_project: "確認將這項小農改善專案納入本機構的專屬專案，並開始追蹤進度？",
   submit_evidence: "確認送出永續證明並進入審核流程？",
   submit_outcome: "確認送出專案成果並交由承辦端審核？",
   redeem_resource: "確認扣除小農綠點並建立農業資源兌換？",
@@ -2035,6 +2064,7 @@ export function GreenPlatformApp({ initialPortal, initialSessionExpected = false
               )}
               {role === "institution" && (
                 <>
+                  <button className={institutionPage === "projects" ? "active" : ""} onClick={() => setInstitutionPage("projects")}><HeartHandshake />專屬專案管理</button>
                   <button className={institutionPage === "portfolio" ? "active" : ""} onClick={() => setInstitutionPage("portfolio")}><PackageCheck />綠點激勵計畫</button>
                   <button className={institutionPage === "resource" ? "active" : ""} onClick={() => setInstitutionPage("resource")}><Truck />農業資源履約</button>
                   <button className={institutionPage === "report" ? "active" : ""} onClick={() => setInstitutionPage("report")}><Download />影響力報告</button>
@@ -2052,7 +2082,7 @@ export function GreenPlatformApp({ initialPortal, initialSessionExpected = false
                   ? ({ overview: "消費者中心", local: `用綠點支持在地｜您的所在地：${backendState ? `${backendState.consumer.city}${backendState.consumer.district}` : "台北市大安區"}`, invoice: "回傳消費證明", receipt: "影響力收據", orders: "兌換訂單", settings: "帳戶設定" } as const)[consumerPage]
                   : role === "farmer"
                     ? ({ overview: "小農中心", content: "農場故事與最新消息", products: "商品數量與點數", projects: "小農改善專案", evidence: "永續證明", funding: "農業資源兌換", profile: "數位經營履歷" } as const)[farmerPage]
-                    : ({ overview: "銀行／政府／企業中心", portfolio: "綠點激勵計畫", resource: "農業資源履約管理", report: "ESG 影響力報告" } as const)[institutionPage]}</h1>
+                    : ({ overview: "銀行／政府／企業中心", projects: "專屬專案管理", portfolio: "綠點激勵計畫", resource: "農業資源履約管理", report: "ESG 影響力報告" } as const)[institutionPage]}</h1>
                 <p>{role === "consumer" && consumerPage === "local"
                   ? "選擇支持改善專案或兌換小農好物，讓綠點回到土地"
                   : role === "consumer" && consumerPage === "invoice"
@@ -2075,6 +2105,8 @@ export function GreenPlatformApp({ initialPortal, initialSessionExpected = false
                           ? "使用收到的綠點向合作農會兌換農具、檢測、輔導與補助"
                           : role === "farmer" && farmerPage === "profile"
                             ? "把訂單、證明與成果紀錄整理成可提供金融機構參考的經營履歷"
+                          : role === "institution" && institutionPage === "projects"
+                            ? "機構員工可將小農改善專案納入本單位，追蹤募集、進度回報與成果審核"
                           : role === "institution" && institutionPage === "portfolio"
                             ? "建立綠點激勵任務，追蹤參與、點數流向與地方效益"
                             : role === "institution" && institutionPage === "resource"
@@ -2123,6 +2155,8 @@ export function GreenPlatformApp({ initialPortal, initialSessionExpected = false
                 onSubmitActionProof={submitActionProof}
                 busy={backendBusy}
                 news={backendState?.consumerNews ?? []}
+                featuredProducts={backendState?.productsForConsumer ?? []}
+                onBrowse={() => setConsumerPage("local")}
               />
             )}
             {role === "consumer" && consumerPage === "local" && (
@@ -2219,6 +2253,14 @@ export function GreenPlatformApp({ initialPortal, initialSessionExpected = false
                 onCreate={() => setModal("farmer-project")}
                 onPreview={openLocalProjectStory}
                 onOutcome={openOutcomeReport}
+                updates={backendState?.projectUpdates ?? []}
+                busy={backendBusy}
+                onUpdate={async (projectId, progress, note) => {
+                  const snapshot = await sendAction("submit_project_update", { projectId, progress, note });
+                  if (!snapshot) return false;
+                  setToast("專案進度已回報給合作機構");
+                  return true;
+                }}
               />
             )}
             {role === "farmer" && farmerPage === "evidence" && (
@@ -2265,6 +2307,20 @@ export function GreenPlatformApp({ initialPortal, initialSessionExpected = false
                 outcomes={backendState?.outcomeReports ?? []}
                 onDetail={(name) => { if (name) setSelectedFarmerName(name); setInstitutionPage("portfolio"); }}
                 onDownload={() => setInstitutionPage("report")}
+                kpis={backendState?.kpis ?? emptyKpis}
+                onProjects={() => setInstitutionPage("projects")}
+              />
+            )}
+            {role === "institution" && institutionPage === "projects" && (
+              <InstitutionProjectsPage
+                kpis={backendState?.kpis ?? emptyKpis}
+                projects={managedFarmerProjects}
+                claimable={backendState?.claimableProjects ?? []}
+                updates={backendState?.projectUpdates ?? []}
+                outcomes={backendState?.outcomeReports ?? []}
+                busy={backendBusy}
+                onClaim={(projectId) => void sendAction("claim_project", { projectId }).then((snapshot) => snapshot && setToast("已納入本機構專屬專案"))}
+                onReview={() => setInstitutionPage("report")}
               />
             )}
             {role === "institution" && institutionPage === "portfolio" && (
@@ -2344,6 +2400,7 @@ export function GreenPlatformApp({ initialPortal, initialSessionExpected = false
             <button className="brand brand-button" onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}><Brand /></button>
           </div>
           <div className="nav-links">
+            <a href="#browse">先逛逛</a>
             <a href="#stories">在地行動</a>
             <a href="#cycle">運作方式</a>
             <a href="#farmer-standard">小農認定</a>
@@ -2424,6 +2481,8 @@ export function GreenPlatformApp({ initialPortal, initialSessionExpected = false
             ><ArrowRight /></button>
           </div>
         </section>
+
+        <PublicBrowseSection content={publicContent} onLogin={openLogin} />
 
         <section className="section section-soft" id="stories">
           <div className="container">
@@ -2528,6 +2587,52 @@ export function GreenPlatformApp({ initialPortal, initialSessionExpected = false
       </footer>
       {modals}
     </div>
+  );
+}
+
+const publicGreenActions = [
+  { title: "使用環保杯", points: 10, note: "合作店家消費時自備環保杯", icon: Leaf },
+  { title: "搭乘大眾運輸", points: 80, note: "上傳乘車紀錄即可累積", icon: Truck },
+  { title: "改用電子帳單", points: 50, note: "公用事業帳單改為電子寄送", icon: Receipt },
+  { title: "購買節能家電", points: 600, note: "附發票與能源效率標示", icon: Building2 },
+];
+
+// 首頁以消費者為主要使用者：先瀏覽「能做什麼任務」與「綠點能換什麼」，再引導登入上傳證明。
+function PublicBrowseSection({ content, onLogin }: { content: PublicContent; onLogin: () => void }) {
+  const products = content.products ?? [];
+  const tasks = content.localTasks ?? [];
+  const incentives = content.incentives ?? [];
+  return (
+    <section className="section browse-section" id="browse">
+      <div className="container">
+        <header className="section-heading">
+          <span className="eyebrow">先逛逛，再決定</span>
+          <h2>今天可以做的綠色任務，與綠點能換的在地農產</h2>
+          <p>不用先登入就能瀏覽。完成任務、上傳證明並經審核後，綠點就會入帳，可用來兌換小農商品或支持改善專案。</p>
+        </header>
+        <div className="browse-grid">
+          <div className="browse-column">
+            <h3><Leaf />綠色任務</h3>
+            <div className="browse-task-list">
+              {publicGreenActions.map((action) => { const Icon = action.icon; return <article key={action.title}><span><Icon /></span><div><b>{action.title}</b><small>{action.note}</small></div><strong>+{action.points}</strong></article>; })}
+              {tasks.map((task) => <article key={task.id}><span><MapPin /></span><div><b>{task.title}</b><small>{task.organizer}・{task.city}{task.district}</small></div><strong>+{task.rewardPoints}</strong></article>)}
+            </div>
+            {incentives.length > 0 && <div className="browse-incentives"><small>機構加碼計畫</small>{incentives.slice(0, 3).map((item) => <p key={item.id}><b>{item.sponsor}</b>{item.name}・{item.reward}</p>)}</div>}
+          </div>
+          <div className="browse-column browse-products">
+            <h3><ShoppingBasket />可兌換的在地農產</h3>
+            {products.length === 0 ? <p className="browse-empty">商品資料載入中，或目前尚無上架商品。</p> : <div className="browse-product-grid">
+              {products.slice(0, 6).map((product) => <article key={product.id}>
+                <img src={product.image} alt={product.title} loading="lazy" />
+                <div><small>{product.farmerName}・{product.city}{product.district}</small><b>{product.title}</b><span className="browse-proof"><BadgeCheck />{product.proof}</span></div>
+                <strong>{product.points.toLocaleString()} 點<small>／{product.unit}</small></strong>
+              </article>)}
+            </div>}
+          </div>
+        </div>
+        <div className="browse-cta"><p>想開始累積綠點？登入後即可上傳行動證明並兌換商品。</p><button className="button button-primary" onClick={onLogin}>登入開始累積綠點<ArrowRight /></button></div>
+      </div>
+    </section>
   );
 }
 
@@ -3353,7 +3458,11 @@ function ConsumerDashboard({
   onSubmitActionProof,
   busy,
   news,
+  featuredProducts,
+  onBrowse,
 }: {
+  featuredProducts: LocalProject[];
+  onBrowse: () => void;
   points: number;
   supportedItems: LocalProject[];
   redeemed: boolean;
@@ -3431,13 +3540,13 @@ function ConsumerDashboard({
           <strong>{points.toLocaleString()} <small>點</small></strong>
           <div><span>本月取得<b>{monthlyEarned.toLocaleString()} 點</b></span><span>累計支持<b>{supportTotal.toLocaleString()} 點</b></span></div>
         </div>
+        <div className="green-action-list">
+          <div className="section-heading"><div><span className="eyebrow">今天的綠色任務</span><h3>選一項任務開始累積</h3></div></div>
+          {greenActions.map((action) => { const Icon = action.icon; return <button type="button" className={selectedActionType === action.type ? "selected" : ""} aria-pressed={selectedActionType === action.type} onClick={() => setSelectedActionType(action.type)} key={action.type}><Icon />{action.shortTitle} <strong>+{action.points}</strong></button>; })}
+        </div>
         <div className="quick-actions">
           <button onClick={onInvoice}><span><ScanLine /></span><b>回傳消費證明<small>消費回饋取得綠點</small></b></button>
           <button onClick={onReceipt}><span><FileCheck2 /></span><b>影響力收據<small>查看支持流向與成果</small></b></button>
-        </div>
-        <div className="green-action-list">
-          <div className="section-heading"><div><span className="eyebrow">綠點來源</span><h3>完成行動即可累積</h3></div></div>
-          {greenActions.map((action) => { const Icon = action.icon; return <button type="button" className={selectedActionType === action.type ? "selected" : ""} aria-pressed={selectedActionType === action.type} onClick={() => setSelectedActionType(action.type)} key={action.type}><Icon />{action.shortTitle} <strong>+{action.points}</strong></button>; })}
         </div>
         <form className="action-proof-uploader" onSubmit={handleProofSubmit}>
           <header><span><Upload /></span><div><h3>上傳行動證明</h3><p>送出後由管理員審核，核准才會發放綠點。</p></div></header>
@@ -3480,7 +3589,18 @@ function ConsumerDashboard({
         </ModalShell>}
       </section>
 
-      <Panel className="span-8" title="綠點趨勢" note="消費、交通、電子帳單與政府企業方案取得的綠點" action={
+      <div className="span-8 consumer-main-stack">
+      <Panel title="綠點可以兌換的在地農產" note={`目前可用 ${points.toLocaleString()} 點，先看看想支持哪位小農`} action={<button className="button button-secondary" onClick={onBrowse}>看全部商品與專案<ArrowRight /></button>}>
+        {featuredProducts.length === 0 ? <div className="empty-receipt"><span><ShoppingBasket /></span><h3>目前尚無上架商品</h3><p>小農上架商品後會顯示在這裡。</p></div> : <div className="consumer-featured-grid">
+          {featuredProducts.slice(0, 4).map((item) => <button type="button" className="consumer-featured-card" key={item.id} onClick={onBrowse}>
+            <img src={item.image} alt={item.title} loading="lazy" />
+            <span><small>{item.farmer}・{item.city}{item.district}</small><b>{item.title.split("｜").at(-1)}</b></span>
+            <strong className={points >= item.points ? "affordable" : ""}>{item.points.toLocaleString()} 點{points >= item.points ? "・可兌換" : `・差 ${(item.points - points).toLocaleString()} 點`}</strong>
+          </button>)}
+        </div>}
+      </Panel>
+
+      <Panel title="綠點趨勢" note="消費、交通、電子帳單與政府企業方案取得的綠點" action={
         <div className="chips">
           {["近三月", "半年", "一年"].map((item) => (
             <button className={period === item ? "active" : ""} onClick={() => setPeriod(item)} key={item}>{item}</button>
@@ -3498,6 +3618,7 @@ function ConsumerDashboard({
           </AreaChart>
         </Chart>
       </Panel>
+      </div>
 
       <Panel className="span-12" title="你支持的小農最新消息" note="依你曾購買商品或支持改善專案的小農自動推播">
         <FarmerNewsFeed news={news} emptyText="完成小農商品兌換或支持改善專案後，相關小農發布的消息會顯示在這裡。" />
@@ -3509,7 +3630,7 @@ function ConsumerDashboard({
             key={entry.id}
             icon={entry.sourceType.includes("transport") ? Truck : entry.sourceType.includes("invoice") || entry.sourceType.includes("ebill") ? Receipt : entry.sourceType.includes("support") ? HeartHandshake : entry.sourceType.includes("redeem") || entry.sourceType.includes("order") ? ShoppingBasket : entry.sourceType.includes("cup") ? Leaf : Store}
             title={entry.description}
-            note={`${entry.sourceType}・${entry.createdAt}`}
+            note={`${ledgerSourceLabel(entry.sourceType)}・${entry.createdAt}`}
             value={`${entry.deltaPoints > 0 ? "+" : ""}${entry.deltaPoints.toLocaleString()} 點`}
           />) : <Activity icon={Leaf} title="尚無點數紀錄" note="完成綠色行動後會建立一點一履歷" value="0 點" />}
         </div>
@@ -3906,12 +4027,27 @@ function FarmerProjectsPage({
   onCreate,
   onPreview,
   onOutcome,
+  updates,
+  busy,
+  onUpdate,
 }: {
   projects: LocalProject[];
   onCreate: () => void;
   onPreview: (id: string) => void;
   onOutcome: (id: string) => void;
+  updates: ProjectUpdate[];
+  busy: boolean;
+  onUpdate: (projectId: string, progress: number, note: string) => Promise<boolean>;
 }) {
+  const [updateTarget, setUpdateTarget] = useState<LocalProject | null>(null);
+  const [updateProgress, setUpdateProgress] = useState(50);
+  const [updateNote, setUpdateNote] = useState("");
+  function openUpdate(project: LocalProject) {
+    const latest = updates.find((item) => item.projectId === project.id);
+    setUpdateProgress(latest?.progress ?? 0);
+    setUpdateNote("");
+    setUpdateTarget(project);
+  }
   const projectStats = projects.map((project) => {
     const target = project.targetPoints ?? 68000;
     const raised = project.raisedPoints ?? Math.round(target * project.progress / 100);
@@ -3929,17 +4065,26 @@ function FarmerProjectsPage({
           {projectStats.map(({ project, target, raised, supporters }) => (
             <article className="farmer-project-card" key={project.id}>
               <button className="button button-primary outcome-button" onClick={() => onOutcome(project.id)}><FileCheck2 />提交成果回報</button>
-              <header><span>{project.id.startsWith("farmer-project-") ? "剛建立・公開募集中" : "公開募集中"}</span><h3>{project.title.split("｜").at(-1)}</h3><p>{project.note}</p></header>
+              <header><span>{project.id.startsWith("farmer-project-") ? "剛建立・公開募集中" : "公開募集中"}</span>{project.institutionName ? <em className="sponsor-badge"><Building2 />專屬專案・{project.institutionName}</em> : <em className="sponsor-badge muted">尚無合作機構</em>}<h3>{project.title.split("｜").at(-1)}</h3><p>{project.note}</p></header>
               <div className="farmer-project-progress"><div><span>已募集</span><strong>{raised.toLocaleString()} <small>／ {target.toLocaleString()} 點</small></strong></div><b>{project.progress}%</b></div>
               <div className="progress"><span style={{ width: `${project.progress}%` }} /></div>
               <div className="farmer-project-facts"><span><small>每次支持</small><b>{project.points.toLocaleString()} 點</b></span><span><small>支持人數</small><b>{supporters} 人</b></span><span><small>預期成果</small><b>{project.impact}</b></span></div>
               <div className="farmer-project-allocation"><small>綠點如何支持產地</small><p>{(project.allocations ?? [{ label: "設備與材料", percent: 55 }, { label: "施工與改善", percent: 30 }, { label: "成果追蹤", percent: 15 }]).map((item) => `${item.label} ${item.percent}%`).join("・")}</p></div>
+              <div className="farmer-project-updates"><div><small>執行進度回報</small>{(() => { const latest = updates.find((item) => item.projectId === project.id); return latest ? <p><b>{latest.progress}%</b>・{latest.note}<span>{latest.createdAt.slice(0, 16)}</span></p> : <p>尚未回報進度</p>; })()}</div><button className="button button-secondary" disabled={project.status === "completed"} onClick={() => openUpdate(project)}><TrendingUp />回報進度</button></div>
               <button className="button button-secondary button-block" onClick={() => onPreview(project.id)}>預覽消費者募資頁<ArrowRight /></button>
             </article>
           ))}
         </div>}
       </Panel>
       <Panel className="span-12" title="公開前檢查" note="資料越完整，越容易讓消費者理解支持目的">
+        {updateTarget && <ModalShell title={`回報進度｜${updateTarget.title.split("｜").at(-1)}`} onClose={() => !busy && setUpdateTarget(null)} small>
+          <form className="project-update-form" onSubmit={async (event) => { event.preventDefault(); if (await onUpdate(updateTarget.id, updateProgress, updateNote)) setUpdateTarget(null); }}>
+            <p>{updateTarget.institutionName ? `回報後，${updateTarget.institutionName} 的承辦員工會在「專屬專案管理」看到這筆進度。` : "此專案尚無合作機構，進度仍會保留在專案紀錄中。"}</p>
+            <label>目前執行進度：<b>{updateProgress}%</b><input type="range" min={0} max={100} step={5} value={updateProgress} onChange={(event) => setUpdateProgress(Number(event.target.value))} /></label>
+            <label>進度說明<textarea rows={4} required value={updateNote} onChange={(event) => setUpdateNote(event.target.value)} placeholder="例如：滴灌管線已完成 60%，下週安裝控制器" /></label>
+            <div className="modal-actions"><button type="button" className="button button-secondary" onClick={() => setUpdateTarget(null)} disabled={busy}>取消</button><button type="submit" className="button button-primary" disabled={busy || !updateNote.trim()}>{busy ? "送出中…" : "送出進度回報"}<ArrowRight /></button></div>
+          </form>
+        </ModalShell>}
         <div className="project-publish-checks"><Evidence title="田間問題與改善方式" note="清楚說明現在遇到的問題" done={projects.length > 0} /><Evidence title="綠點使用比例" note="揭露設備、執行與成果追蹤用途" done={projects.length > 0} /><Evidence title="預期成果與完成時間" note="讓支持者可以追蹤後續進度" done={projects.length > 0} /><Evidence title="產銷履歷或無農藥資料" note="建立可信的專案基礎" done={false} /></div>
       </Panel>
     </div>
@@ -4004,7 +4149,11 @@ function InstitutionDashboard({
   outcomes,
   onDetail,
   onDownload,
+  kpis,
+  onProjects,
 }: {
+  kpis: PlatformKpis;
+  onProjects: () => void;
   programs: IncentiveProgram[];
   procurements: BackendSnapshot["procurements"];
   resourceRedemptions: BackendSnapshot["resourceRedemptions"];
@@ -4019,6 +4168,16 @@ function InstitutionDashboard({
   const chartData = programs.length ? programs.map((program) => ({ name: program.name, funds: program.budgetPoints })) : [{ name: "尚無計畫", funds: 0 }];
   return (
     <>
+      <section className="kpi-band" aria-label="ESG 關鍵指標">
+        <header><div><span className="eyebrow">ESG／KPI 指標（試營運即時計算）</span><h2>綠點流通成果</h2></div><button className="button button-secondary" onClick={onProjects}><HeartHandshake />管理專屬專案</button></header>
+        <div className="metrics">
+          <Metric icon={HandCoins} value={`${kpis.issuedPoints.toLocaleString()} 點`} label="綠點發放量" delta="消費者累計取得" />
+          <Metric icon={ShoppingBasket} value={`${kpis.redemptionRate}%`} label="綠點兌換率" delta={`已使用 ${kpis.usedPoints.toLocaleString()} 點`} />
+          <Metric icon={Users} value={`${kpis.participants.toLocaleString()} 人`} label="參與人數" delta="有取得綠點的消費者" />
+          <Metric icon={Sprout} value={`${kpis.beneficiaryFarmers.toLocaleString()} 戶`} label="受益農戶數" delta={`小農收到 ${kpis.farmerReceivedPoints.toLocaleString()} 點`} />
+        </div>
+        <p className="kpi-note">計算方式：發放量＝消費者帳戶所有入帳綠點；兌換率＝兌換商品、支持專案與商家優惠所用綠點 ÷ 發放量；受益農戶＝曾收到消費者兌換或支持綠點的小農。試營運數據含測試帳號。</p>
+      </section>
       <div className="metrics">
         <Metric icon={HandCoins} value={`${totalBudget.toLocaleString()} 點`} label="計畫綠點預算" delta={`${programs.length} 項計畫`} />
         <Metric icon={Users} value={participants.toLocaleString()} label="計畫參與人次" delta="依帳戶計畫累計" />
@@ -4652,6 +4811,49 @@ function InstitutionPortfolioPage({
       </Panel>
     </div>
   );
+}
+
+function InstitutionProjectsPage({ kpis, projects, claimable, updates, outcomes, busy, onClaim, onReview }: {
+  kpis: PlatformKpis;
+  projects: LocalProject[];
+  claimable: LocalProject[];
+  updates: ProjectUpdate[];
+  outcomes: BackendSnapshot["outcomeReports"];
+  busy: boolean;
+  onClaim: (projectId: string) => void;
+  onReview: () => void;
+}) {
+  const sponsored = projects.filter((project) => project.institutionId);
+  return <div className="dashboard-grid">
+    <div className="metrics span-12">
+      <Metric icon={HeartHandshake} value={`${kpis.sponsoredProjects} 項`} label="本機構專屬專案" delta={`涉及 ${kpis.sponsoredFarmers} 戶小農`} />
+      <Metric icon={HandCoins} value={`${kpis.sponsoredRaisedPoints.toLocaleString()} 點`} label="專案已募集綠點" delta="消費者支持累計" />
+      <Metric icon={Users} value={`${kpis.sponsoredSupporters.toLocaleString()} 人次`} label="專案支持人次" delta="每筆可追溯" />
+      <Metric icon={FileCheck2} value={`${outcomes.filter((item) => item.status === "submitted").length} 筆`} label="待審成果回報" delta="審核後計入 ESG" />
+    </div>
+    <Panel className="span-12 subpage-primary" title="本機構專屬專案" note="由機構員工負責追蹤：小農每次回報進度都會出現在時間軸，完成後送成果審核" action={<button className="button button-secondary" onClick={onReview}><BadgeCheck />前往成果審核</button>}>
+      {sponsored.length === 0 ? <div className="empty-receipt"><span><HeartHandshake /></span><h3>尚未納入任何專屬專案</h3><p>從下方「可納入的小農改善專案」選擇要由本機構負責的專案。</p></div> : <div className="sponsored-project-list">
+        {sponsored.map((project) => {
+          const projectUpdates = updates.filter((item) => item.projectId === project.id);
+          const latest = projectUpdates[0];
+          const outcome = outcomes.find((item) => item.projectId === project.id);
+          return <article key={project.id}>
+            <header><div><small>{project.farmer}・{project.city}{project.district}</small><h3>{project.title.split("｜").at(-1)}</h3><p>{project.note}</p></div><span className={`status-pill ${project.status === "completed" ? "" : "waiting"}`}>{project.status === "completed" ? "成果已審核" : outcome?.status === "submitted" ? "成果待審核" : "執行中"}</span></header>
+            <div className="sponsored-project-progress">
+              <div><small>綠點募集</small><b>{(project.raisedPoints ?? 0).toLocaleString()}／{(project.targetPoints ?? 0).toLocaleString()} 點</b><div className="progress"><span style={{ width: `${project.progress}%` }} /></div></div>
+              <div><small>小農回報執行進度</small><b>{latest ? `${latest.progress}%` : "尚未回報"}</b><div className="progress progress-alt"><span style={{ width: `${latest?.progress ?? 0}%` }} /></div></div>
+            </div>
+            <ol className="project-timeline">{projectUpdates.length === 0 ? <li><b>尚無進度紀錄</b></li> : projectUpdates.slice(0, 4).map((item) => <li key={item.id}><span>{item.createdAt.slice(0, 16)}</span><b>進度 {item.progress}%</b><p>{item.note}</p></li>)}</ol>
+          </article>;
+        })}
+      </div>}
+    </Panel>
+    <Panel className="span-12" title="可納入的小農改善專案" note="尚未由任何機構負責的公開專案；納入後由本機構員工追蹤，成果回報也會送交本機構審核">
+      {claimable.length === 0 ? <div className="empty-receipt"><span><Sprout /></span><h3>目前沒有可納入的專案</h3><p>小農建立新的改善專案後會顯示在這裡。</p></div> : <div className="claimable-project-list">
+        {claimable.map((project) => <article key={project.id}><div><small>{project.farmer}・{project.city}{project.district}</small><h3>{project.title.split("｜").at(-1)}</h3><p>{project.impact}・目標 {(project.targetPoints ?? 0).toLocaleString()} 點</p></div><button className="button button-primary" disabled={busy} onClick={() => onClaim(project.id)}><Check />納入本機構專屬專案</button></article>)}
+      </div>}
+    </Panel>
+  </div>;
 }
 
 function InstitutionResourceFulfillmentPage({ resourceRedemptions, changeRequests, onAdvance, onReviewResourceChange }: { resourceRedemptions: BackendSnapshot["resourceRedemptions"]; changeRequests: BackendSnapshot["changeRequests"]; onAdvance: (redemptionId: string) => void; onReviewResourceChange: (requestId: string, decision: "approved" | "rejected") => void }) {

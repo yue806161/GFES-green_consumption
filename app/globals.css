@@ -2512,3 +2512,82 @@ td svg { width: 17px; }
   .profile-table td:nth-child(3)::before { content: "資料來源"; }
   .profile-table td:nth-child(4)::before { content: "參考用途"; }
 }
+
+/* 第五次進度報告：首頁先逛逛、消費者首頁兌換預覽、機構 KPI 與專屬專案、小農進度回報 */
+.browse-section { padding-top: 72px; padding-bottom: 72px; background: white; }
+.browse-grid { margin-top: 32px; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 24px; }
+.browse-column { padding: 24px; border: 1px solid rgb(31 91 65 / .1); border-radius: 22px; background: var(--cream); }
+.browse-column h3 { margin: 0 0 16px; display: flex; align-items: center; gap: 8px; color: var(--forest-900); font-size: 20px; }
+.browse-column h3 svg { width: 20px; color: var(--forest-700); }
+.browse-task-list { display: grid; gap: 10px; }
+.browse-task-list article { padding: 12px 14px; display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; gap: 12px; border-radius: 14px; background: white; }
+.browse-task-list article > span { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 12px; color: var(--forest-700); background: #eaf4e6; }
+.browse-task-list article > span svg { width: 19px; }
+.browse-task-list b { display: block; color: var(--ink); }
+.browse-task-list small { color: var(--muted); }
+.browse-task-list strong { color: var(--forest-700); font-size: 18px; }
+.browse-incentives { margin-top: 16px; padding: 14px; border-radius: 14px; background: var(--gold-soft); }
+.browse-incentives small { display: block; margin-bottom: 6px; color: #7a5a12; font-weight: 900; }
+.browse-incentives p { margin: 4px 0; color: var(--ink); font-size: 14px; }
+.browse-incentives p b { margin-right: 6px; }
+.browse-product-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.browse-product-grid article { overflow: hidden; display: flex; flex-direction: column; border-radius: 16px; background: white; }
+.browse-product-grid img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; }
+.browse-product-grid article > div { padding: 10px 12px 0; display: grid; gap: 4px; flex: 1; }
+.browse-product-grid small { color: var(--muted); font-size: 12px; }
+.browse-proof { display: flex; align-items: center; gap: 4px; color: var(--forest-700); font-size: 12px; }
+.browse-proof svg { width: 14px; flex: none; }
+.browse-product-grid strong { padding: 8px 12px 12px; color: var(--forest-800); }
+.browse-product-grid strong small { font-weight: 400; }
+.browse-empty { color: var(--muted); }
+.browse-cta { margin-top: 24px; padding: 20px 24px; display: flex; align-items: center; justify-content: space-between; gap: 16px; border-radius: 18px; color: white; background: var(--forest-900); }
+.browse-cta p { margin: 0; }
+.consumer-main-stack { min-width: 0; display: grid; gap: 18px; align-content: start; }
+.consumer-featured-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.consumer-featured-card { padding: 0; overflow: hidden; display: flex; flex-direction: column; text-align: left; cursor: pointer; border: 1px solid rgb(31 91 65 / .1); border-radius: 16px; background: white; }
+.consumer-featured-card img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; }
+.consumer-featured-card > span { padding: 10px 12px 4px; display: grid; gap: 2px; flex: 1; }
+.consumer-featured-card small { color: var(--muted); font-size: 12px; }
+.consumer-featured-card strong { padding: 6px 12px 12px; color: #7a5a12; font-size: 13px; }
+.consumer-featured-card strong.affordable { color: var(--forest-700); }
+.kpi-band { margin-bottom: 18px; padding: 22px; border-radius: 22px; background: #e8f2e3; }
+.kpi-band > header { margin-bottom: 14px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.kpi-band h2 { margin: 2px 0 0; color: var(--forest-900); }
+.kpi-band .metrics { margin-bottom: 0; }
+.kpi-note { margin: 12px 0 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
+.sponsored-project-list, .claimable-project-list { display: grid; gap: 14px; }
+.sponsored-project-list article, .claimable-project-list article { padding: 18px; border: 1px solid rgb(31 91 65 / .1); border-radius: 18px; background: var(--cream); }
+.sponsored-project-list header { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+.sponsored-project-list h3, .claimable-project-list h3 { margin: 4px 0; color: var(--forest-900); }
+.sponsored-project-list header p, .claimable-project-list p { margin: 0; color: var(--muted); }
+.sponsored-project-list small, .claimable-project-list small { color: var(--muted); }
+.sponsored-project-progress { margin: 14px 0; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.sponsored-project-progress > div { display: grid; gap: 6px; }
+.progress-alt span { background: linear-gradient(90deg, #5b8bd1, #74a945); }
+.project-timeline { margin: 0; padding: 0 0 0 18px; display: grid; gap: 8px; border-left: 2px solid rgb(31 91 65 / .15); list-style: none; }
+.project-timeline li { position: relative; display: grid; grid-template-columns: 130px 90px minmax(0, 1fr); gap: 8px; align-items: baseline; font-size: 14px; }
+.project-timeline li::before { content: ""; position: absolute; left: -24px; top: 6px; width: 10px; height: 10px; border-radius: 50%; background: var(--leaf); }
+.project-timeline span { color: var(--muted); font-size: 13px; }
+.project-timeline p { margin: 0; }
+.claimable-project-list article { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.sponsor-badge { margin: 6px 0 2px; padding: 4px 10px; display: inline-flex; align-items: center; gap: 5px; color: #1f4f8f; font-size: 13px; font-style: normal; font-weight: 800; border-radius: 999px; background: #e5eefb; }
+.sponsor-badge svg { width: 14px; }
+.sponsor-badge.muted { color: var(--muted); background: #eef0ec; }
+.farmer-project-updates { margin: 12px 0; padding: 12px; display: flex; align-items: center; justify-content: space-between; gap: 12px; border-radius: 14px; background: #f3f6f1; }
+.farmer-project-updates p { margin: 2px 0 0; font-size: 14px; }
+.farmer-project-updates p span { margin-left: 8px; color: var(--muted); font-size: 12px; }
+.farmer-project-updates small { color: var(--muted); }
+.project-update-form { display: grid; gap: 14px; }
+.project-update-form p { margin: 0; color: var(--muted); }
+.project-update-form label { display: grid; gap: 8px; font-weight: 700; }
+.project-update-form textarea { padding: 10px 12px; border: 1px solid rgb(31 91 65 / .2); border-radius: 12px; font: inherit; }
+@media (max-width: 1050px) {
+  .browse-grid { grid-template-columns: 1fr; }
+  .consumer-featured-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 720px) {
+  .browse-product-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .browse-cta, .claimable-project-list article, .farmer-project-updates, .kpi-band > header { flex-direction: column; align-items: stretch; }
+  .sponsored-project-progress { grid-template-columns: 1fr; }
+  .project-timeline li { grid-template-columns: 1fr; gap: 2px; }
+}

@@ -17,6 +17,8 @@ const actionRoles: Record<string, PlatformRole[]> = {
   create_product: ["farmer"],
   update_product: ["farmer"],
   create_project: ["farmer"],
+  submit_project_update: ["farmer"],
+  claim_project: ["institution"],
   submit_evidence: ["farmer"],
   submit_outcome: ["farmer"],
   redeem_resource: ["farmer"],
@@ -65,6 +67,9 @@ function snapshotForRole(snapshot: PlatformSnapshot, role: PlatformRole, profile
     catalog: secured.catalog.filter((item) => item.kind !== "support" || item.status !== "hidden"),
     evidence: [],
     outcomeReports: [],
+    projectUpdates: [],
+    claimableProjects: [],
+    kpis: { ...secured.kpis },
     procurements: [],
     integrationSettings: [],
     verificationRuns: [],
@@ -90,6 +95,8 @@ function snapshotForRole(snapshot: PlatformSnapshot, role: PlatformRole, profile
       integrationSettings: [],
       verificationRuns: [],
       consumerNews: [],
+      claimableProjects: [],
+      projectUpdates: secured.projectUpdates.filter((item) => item.farmerId === profileId),
     };
   }
   return {
